@@ -22,6 +22,7 @@
   --r:8px;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html,body{margin:0;height:100%;background:#cfcbc2;color:var(--ink);font:15px/1.5 var(--sans)}
 button{font:inherit;color:inherit;cursor:pointer}
 h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0;line-height:1.2}
@@ -126,6 +127,7 @@ svg.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;st
 .C .toc .dots{flex:1;border-bottom:1px dotted var(--slate);transform:translateY(-4px)}
 .C .toc.sub{padding-left:18px;color:var(--slate)}
 .C.wk{display:grid;grid-template-columns:380px 1fr;height:100%}
+.C.wk.D{grid-template-columns:300px 1fr}
 .C.wk .book{background:var(--paper);border-right:1px solid var(--border);padding:22px 28px;overflow:auto}
 .C .tabs{display:flex;gap:18px;border-bottom:1px solid var(--border);margin:12px 0 14px}
 .C .tabs button{background:none;border:0;padding:6px 0;color:var(--slate);border-bottom:2px solid transparent}
@@ -141,17 +143,18 @@ svg.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;st
 <script>
 /* ---------- state, params ---------- */
 const q = new URLSearchParams(location.search);
-const P = { variant: q.get('variant') || 'A', screen: q.get('screen') || 'workspace',
+const P = { variant: q.get('variant') || 'D', screen: q.get('screen') || 'workspace',
             study: q.get('study') || 'silhouette', vp: q.get('vp') || 'fit' };
-const VARIANTS = ['A','B','C'];
-const NAMES = { A:'Rail + three columns', B:'Syllabus + canvas-first', C:'Workbook spread' };
+const VARIANTS = ['D','A','B','C'];
+const NAMES = { D:'Chosen: A dashboard + C workspace, lean, timed', A:'Rail + three columns', B:'Syllabus + canvas-first', C:'Workbook spread' };
 function setP(k,v){ const u=new URL(location.href); u.searchParams.set(k,v); history.replaceState(null,'',u); P[k]=v; render(); }
 
 const PALETTE = ['#2f3a40','#b8893f','#d9c9a0','#6f8f5a','#e8e0cf'];
 function fresh(study){
   return { study, budget: study==='strokes' ? 30 : null, strokes:[], redo:[], tool:'brush',
            size: study==='strokes' ? 38 : 16, color: study==='strokes' ? PALETTE[0] : '#000000',
-           note:'', view:'normal', saveState:'Saved', reviewing:false, drawer:false, tab:'steps' };
+           note:'', view:'normal', saveState:'Saved', reviewing:false, drawer:false, tab:'steps',
+           limitSec: study==='strokes' ? 600 : 900, timeLeft: study==='strokes' ? 600 : 900, started:false };
 }
 const W = { silhouette: fresh('silhouette'), strokes: fresh('strokes') };
 const cur = () => W[P.study];
@@ -162,6 +165,7 @@ const BRIEF = {
     principle:'A strong outer shape tells the viewer what a character is, and how it moves, before any detail shows.',
     steps:['Fill the largest body shape in black.','Add the head as a second mass.','Add one or two features that make it recognisable: ears, a tail, a hat.','Use the eraser to carve gaps so the limbs read apart from the body.'],
     assignment:'Design six forest inhabitants on the sheet: three shape families (round, squared, angular), two variations each.',
+    short:['Fill the biggest shape','Add the head','Add one telling feature','Erase gaps between limbs'], goal:'Six creatures: round, squared, angular, two each.',
     review:['Switch to the thumbnail. Can you tell the six apart?','Are the limbs and accessories readable?','Which two shapes are too similar, and what would change that?'],
     next:'Step 2 of 4' },
   strokes:{
@@ -169,6 +173,7 @@ const BRIEF = {
     principle:'Deliberate, economical strokes train you to see large shapes, value masses and colour relationships.',
     steps:['Squint at the reference and find the big silhouette.','Pick the large brush and a few swatches.','Place the largest masses first: table, jug, cloth.','Separate light from shadow. Keep a few strokes for the edges that matter.'],
     assignment:'Interpret the reference in 30 strokes. Detail comes last.',
+    short:['Squint: find the big shape','Block in the masses','Split light and shadow','Save strokes for the edges'], goal:'Interpret the reference. Detail comes last.',
     review:['What reads correctly before any detail?','Which marks could be combined into one?','Is the grouping of light and shadow clear?'],
     next:'Step 1 of 4' }
 };
@@ -234,7 +239,8 @@ function canvasBox(){
   const pt=e=>{ const r=c.getBoundingClientRect(); return [(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*680/r.height]; };
   c.addEventListener('pointerdown',e=>{
     if(w.budget!=null && left(w)<=0){ w.note='No strokes left. Undo one, or go to review.'; refresh(); return; }
-    c.setPointerCapture(e.pointerId); w.note='';
+    if(timeUp(w)){ w.note='Time is up. Go to review.'; refresh(); return; }
+    c.setPointerCapture(e.pointerId); w.note=''; w.started=true;
     live={tool:w.tool,size:w.tool==='eraser'?w.size*1.4:w.size,color:w.color,pts:[pt(e)]}; paint(live); refresh();
   });
   c.addEventListener('pointermove',e=>{ if(!live) return; live.pts.push(pt(e)); paint(live); });
@@ -250,8 +256,8 @@ let saveTimer; function save(){ const w=cur(); w.saveState='Saving…'; clearTim
 function undoRedo(){
   const w=cur(); const n=el(`<span class="row"><button class="btn sm" data-u title="Undo">${ico('undo')}</button><button class="btn sm" data-r title="Redo">${ico('redo')}</button></span>`);
   n.querySelector('[data-u]').onclick=()=>{ const s=w.strokes.pop(); if(s){w.redo.push(s); w.note=''; save(); refresh();} };
-  n.querySelector('[data-r]').onclick=()=>{ if(w.budget!=null && left(w)<=0) return; const s=w.redo.pop(); if(s){w.strokes.push(s); save(); refresh();} };
-  bind(()=>{ n.querySelector('[data-u]').disabled=!w.strokes.length; n.querySelector('[data-r]').disabled=!w.redo.length || (w.budget!=null && left(w)<=0); });
+  n.querySelector('[data-r]').onclick=()=>{ if(!canPaint(w)) return; const s=w.redo.pop(); if(s){w.strokes.push(s); save(); refresh();} };
+  bind(()=>{ n.querySelector('[data-u]').disabled=!w.strokes.length; n.querySelector('[data-r]').disabled=!w.redo.length || !canPaint(w); });
   return n;
 }
 function counter(){
@@ -306,6 +312,34 @@ function reviewOverlay(){
   o.querySelector('[data-back]').onclick=()=>{w.reviewing=false;render();};
   o.querySelector('[data-fin]').onclick=()=>{w.reviewing=false;render();};
   return o;
+}
+
+
+/* ---------- timebox (decided on #7): chosen at the start, locked after the first stroke ---------- */
+const TIME_OPTS = { silhouette:[10,15,20], strokes:[5,10,15] };
+function timeUp(w){ return w.limitSec!=null && w.timeLeft<=0; }
+function canPaint(w){ return !(w.budget!=null && left(w)<=0) && !timeUp(w); }
+const fmt = t => { t=Math.max(0,Math.ceil(t)); return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); };
+setInterval(()=>{ const w=cur();
+  if(P.screen!=='workspace'||!w.started||w.limitSec==null||w.reviewing||document.hidden||w.timeLeft<=0) return;   // clock runs only while the Attempt is on screen
+  w.timeLeft-=0.25; if(w.timeLeft<=0){ w.timeLeft=0; w.note='Time is up. Go to review.'; } refresh(); },250);
+function timerEl(){
+  const w=cur(); const n=el(`<span class="counter"><span data-t></span><button class="btn sm primary" data-go hidden>Go to review</button></span>`);
+  n.querySelector('[data-go]').onclick=()=>{ w.reviewing=true; render(); };
+  bind(()=>{ const t=n.querySelector('[data-t]'); t.textContent = w.limitSec==null ? 'Untimed' : fmt(w.timeLeft)+' left';
+    n.querySelector('[data-go]').hidden = !(timeUp(w) && !(w.budget!=null && left(w)<=0)); });
+  return n;
+}
+function setup(){   // shown until the first stroke; the choice is then fixed for the Attempt
+  const w=cur(); const opts=TIME_OPTS[w.study];
+  const n=el(`<span class="row" style="gap:12px"><span class="seg" data-time>${opts.map(m=>`<button data-m="${m}">${m} min</button>`).join('')}<button data-m="0">Untimed</button></span>
+    ${w.budget!=null?`<span class="seg" data-bud>${[15,30,60].map(b=>`<button data-b="${b}">${b}</button>`).join('')}</span>`:''}</span>`);
+  n.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{ const m=+b.dataset.m; w.limitSec=m?m*60:null; w.timeLeft=m?m*60:0; refresh(); });
+  n.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{ w.budget=+b.dataset.b; refresh(); });
+  bind(()=>{ n.hidden=w.started;
+    n.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed', (+b.dataset.m||null)===(w.limitSec? w.limitSec/60 : null)));
+    n.querySelectorAll('[data-b]').forEach(b=>b.setAttribute('aria-pressed', +b.dataset.b===w.budget)); });
+  return n;
 }
 
 /* ---------- dashboard data ---------- */
@@ -402,8 +436,26 @@ function workC(){
   return root;
 }
 
+
+/* ---------- Variant D: the chosen mix. A's dashboard, C's workspace with less text, plus a timebox ---------- */
+function workD(){
+  const w=cur(), b=BRIEF[P.study];
+  const root=el(`<div class="C wk D"><aside class="book"><button class="btn sm" data-home>${ico('back')} Studies</button>
+      <h2 style="font-size:24px;margin:16px 0 12px">${P.study==='strokes'?'30 Brush Strokes':'Silhouette'}</h2>
+      <div class="art" style="height:150px">${illo(P.study)}</div>
+      <ol class="steps" style="margin-top:16px;font-size:16px">${b.short.map(x=>`<li>${x}</li>`).join('')}</ol>
+      <p class="muted" style="margin:14px 0 0">${b.goal}</p></aside>
+    <div class="col"><div class="strip"><span data-slot="tools"></span><span class="grow"></span><span data-slot="ur"></span><span data-slot="save"></span></div>
+      <div class="strip" style="height:48px;background:var(--ivory)"><span data-slot="setup"></span><span data-slot="timer"></span><span data-slot="counter"></span><span class="grow"></span><button class="btn sm primary" data-fin>Review</button></div>
+      <div class="col grow" data-slot="canvas"></div>
+      <div class="row" style="padding:8px 14px;background:var(--white);border-top:1px solid var(--border)"><span data-slot="prev"></span></div></div></div>`);
+  fill(root,{tools:tools(true),ur:undoRedo(),save:saveState(),setup:setup(),timer:(()=>{const t=timerEl(); bind(()=>t.hidden=!w.started); return t;})(),counter:counter(),canvas:canvasBox(),prev:preview()});
+  root.querySelector('[data-fin]').onclick=()=>{w.reviewing=true;render();};
+  return root;
+}
+
 /* ---------- render, switcher ---------- */
-const SCREENS = { A:{dashboard:dashA,workspace:workA}, B:{dashboard:dashB,workspace:workB}, C:{dashboard:dashC,workspace:workC} };
+const SCREENS = { D:{dashboard:dashA,workspace:workD}, A:{dashboard:dashA,workspace:workA}, B:{dashboard:dashB,workspace:workB}, C:{dashboard:dashC,workspace:workC} };
 function render(){
   listeners=[];
   const st=document.getElementById('stage'); st.className='stage'+(P.vp==='tablet'?' tablet':''); document.body.classList.toggle('tpad',P.vp==='tablet'); st.innerHTML='';
@@ -419,13 +471,13 @@ function drawBar(){
   const b=(t,fn,on)=>{ const x=document.createElement('button'); x.textContent=t; if(on) x.className='on'; x.onclick=fn; return x; };
   const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=`${P.variant} (${NAMES[P.variant]})`;
   const sep=()=>Object.assign(document.createElement('span'),{className:'sep'});
-  bar.replaceChildren(b('←',()=>setP('variant',VARIANTS[(i+2)%3])),lbl,b('→',()=>setP('variant',VARIANTS[(i+1)%3])),sep(),
+  bar.replaceChildren(b('←',()=>setP('variant',VARIANTS[(i+VARIANTS.length-1)%VARIANTS.length])),lbl,b('→',()=>setP('variant',VARIANTS[(i+1)%VARIANTS.length])),sep(),
     b('Dashboard',()=>setP('screen','dashboard'),P.screen==='dashboard'),b('Workspace',()=>setP('screen','workspace'),P.screen==='workspace'),sep(),
     b('Silhouette',()=>setP('study','silhouette'),P.study==='silhouette'),b('30 strokes',()=>setP('study','strokes'),P.study==='strokes'),sep(),
     b('Fit',()=>setP('vp','fit'),P.vp==='fit'),b('Tablet 1180×820',()=>setP('vp','tablet'),P.vp==='tablet'));
 }
 addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA/.test(document.activeElement.tagName)||document.activeElement.isContentEditable) return;
-  const i=VARIANTS.indexOf(P.variant); if(e.key==='ArrowLeft') setP('variant',VARIANTS[(i+2)%3]); if(e.key==='ArrowRight') setP('variant',VARIANTS[(i+1)%3]); });
+  const i=VARIANTS.indexOf(P.variant); if(e.key==='ArrowLeft') setP('variant',VARIANTS[(i+VARIANTS.length-1)%VARIANTS.length]); if(e.key==='ArrowRight') setP('variant',VARIANTS[(i+1)%VARIANTS.length]); });
 render();
 </script>
 </body>
