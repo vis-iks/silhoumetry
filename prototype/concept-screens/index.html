@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<!--
+  PROTOTYPE, throwaway. Answers issue #7: what should the Foundations/Studies
+  dashboard and the silhouette drawing workspace look like?
+  Three structurally different variants (A, B, C), each with both screens.
+  Switch with the bar at the bottom or the arrow keys. URL params:
+    ?variant=A|B|C  &screen=dashboard|workspace  &study=silhouette|strokes  &vp=fit|tablet
+  Open the file directly in a browser. No build, no persistence. Fonts load from
+  Google Fonts for convenience and fall back to Georgia and system sans offline.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYPE · Silhoumetry concept screens</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+:root{
+  --ivory:#F7F5EF; --white:#FFFFFF; --ink:#25272C; --slate:#62666D; --teal:#176A64;
+  --ochre:#BD9254; --terra:#B85D49; --panel:#ECE9E2; --border:#DAD6CF; --paper:#FEFCF7;
+  --serif:"Source Serif 4",Georgia,serif; --sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --r:8px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#cfcbc2;color:var(--ink);font:15px/1.5 var(--sans)}
+button{font:inherit;color:inherit;cursor:pointer}
+h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0;line-height:1.2}
+.stage{background:var(--ivory);height:calc(100vh - 56px);width:100%;overflow:hidden;position:relative;margin:0 auto}
+body.tpad{padding-bottom:64px}
+.stage.tablet{width:1180px;height:820px;margin:8px auto;box-shadow:0 0 0 1px #0003;border-radius:14px}
+.btn{border:1px solid var(--border);background:var(--white);border-radius:var(--r);padding:8px 14px;min-height:44px}
+.btn.primary{background:var(--teal);color:#fff;border-color:var(--teal)}
+.btn.sm{min-height:36px;padding:4px 12px}
+.btn[aria-pressed=true],.btn.on{border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}
+.btn:disabled{opacity:.4;cursor:default}
+.muted{color:var(--slate)}
+.eyebrow{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--slate)}
+.fill{display:flex;flex-direction:column;height:100%}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1;min-width:0}
+svg.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.art{background:var(--paper);border:1px solid var(--border);border-radius:var(--r);display:flex;align-items:center;justify-content:center}
+.art svg{width:100%;height:100%}
+
+/* workspace shared */
+.cvbox{flex:1;min-height:0;min-width:0;display:flex;align-items:center;justify-content:center;padding:14px;background:var(--panel);position:relative}
+.cv{position:relative;background:var(--paper);box-shadow:0 0 0 1px var(--border);touch-action:none}
+.cv canvas,.cv svg.guide{position:absolute;inset:0;width:100%;height:100%}
+.cv svg.guide{pointer-events:none}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:var(--r);overflow:hidden;background:var(--white)}
+.seg button{border:0;background:none;padding:6px 10px;min-height:36px;border-right:1px solid var(--border)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--teal);color:#fff}
+.sw{width:32px;height:32px;border-radius:50%;border:2px solid var(--white);box-shadow:0 0 0 1px var(--border);padding:0}
+.sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--teal)}
+.counter{font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:10px}
+.note{color:var(--slate);font-size:13px}
+.saved{font-size:13px;color:var(--slate)}
+.thumb{border:1px solid var(--border);background:var(--paper);border-radius:4px}
+.steps{margin:0;padding-left:20px}
+.steps li{margin:0 0 8px}
+.cap{font-size:12px;color:var(--slate);margin-top:4px}
+.review{position:absolute;inset:0;background:#25272Caa;display:flex;align-items:center;justify-content:center;z-index:20}
+.review .sheet{background:var(--white);border-radius:12px;padding:28px 32px;max-width:560px;width:90%}
+.review ul{padding-left:20px;margin:10px 0 18px}
+
+/* switcher */
+.bar{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:99;background:#16181c;color:#fff;border-radius:999px;padding:6px 8px;display:flex;gap:6px;align-items:center;box-shadow:0 4px 18px #0006;font:13px var(--sans)}
+.bar button{background:#2c3037;border:0;color:#fff;border-radius:999px;padding:6px 12px;min-height:32px}
+.bar button.on{background:#fff;color:#16181c}
+.bar .sep{width:1px;height:20px;background:#fff3;margin:0 4px}
+.bar .lbl{min-width:150px;text-align:center}
+
+/* Variant A: rail, editorial, three columns */
+.A .rail{width:88px;background:var(--white);border-right:1px solid var(--border);display:flex;flex-direction:column;gap:6px;padding:14px 8px;align-items:stretch}
+.A .rail a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;padding:8px 2px;border-radius:var(--r);color:var(--slate);text-decoration:none}
+.A .rail a.on{background:var(--ivory);color:var(--teal)}
+.A .rail .mark{font-family:var(--serif);font-weight:600;font-size:15px;text-align:center;margin-bottom:10px;color:var(--ink)}
+.A .main{padding:32px 44px;overflow:auto;flex:1}
+.A .hero{display:grid;grid-template-columns:1.15fr 1fr;gap:36px;align-items:center;background:var(--white);border:1px solid var(--border);border-radius:12px;padding:28px}
+.A .hero h1{font-size:40px;margin:6px 0 10px}
+.A .hero .art{height:300px}
+.A .shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:10px}
+.A .shelf .art{height:130px}
+.A h2{font-size:22px;margin:30px 0 4px}
+.A .topbar{height:56px;border-bottom:1px solid var(--border);background:var(--white);padding:0 16px}
+.A .wcols{flex:1;display:flex;min-height:0}
+.A .left{width:268px;padding:18px;border-right:1px solid var(--border);background:var(--white);overflow:auto}
+.A .right{width:196px;padding:18px;border-left:1px solid var(--border);background:var(--white);display:flex;flex-direction:column;gap:16px}
+.A .botbar{height:60px;border-top:1px solid var(--border);background:var(--white);padding:0 16px}
+
+/* Variant B: syllabus list, full-bleed canvas with drawer and pill */
+.B .nav{height:60px;border-bottom:1px solid var(--border);padding:0 40px;gap:30px;background:var(--ivory)}
+.B .nav .logo{font-family:var(--serif);font-weight:600;font-size:20px}
+.B .nav a{color:var(--slate);text-decoration:none;padding:6px 0}
+.B .nav a.on{color:var(--ink);border-bottom:2px solid var(--teal)}
+.B .syl{display:grid;grid-template-columns:1fr 280px;gap:48px;padding:32px 56px;overflow:auto;height:calc(100% - 60px)}
+.B .syl h1{font-size:34px;margin-bottom:4px}
+.B .course{margin-top:26px}
+.B .course h2{font-size:21px;border-bottom:1px solid var(--ink);padding-bottom:6px}
+.B .les{display:grid;grid-template-columns:44px 1fr 150px 60px 90px;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
+.B .les .n{font-family:var(--serif);color:var(--slate);font-size:18px}
+.B .les .t{font-weight:500}
+.B .les .art{width:44px;height:44px}
+.B .aside{border-left:1px solid var(--border);padding-left:28px}
+.B .aside .art{height:150px;margin:10px 0}
+.B.ws{position:relative;height:100%}
+.B.ws .cvbox{position:absolute;inset:0;padding:64px 150px 90px 20px;background:var(--panel)}
+.B.ws .top{position:absolute;left:0;right:0;top:0;height:48px;padding:0 16px;z-index:5;background:#F7F5EFd9}
+.B .drawer{position:absolute;left:0;top:48px;bottom:0;width:320px;background:var(--white);border-right:1px solid var(--border);padding:20px;overflow:auto;z-index:8;transform:translateX(-100%);transition:transform .2s}
+.B .drawer.open{transform:none}
+.B .pill{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--white);border:1px solid var(--border);border-radius:999px;padding:6px 14px;display:flex;gap:12px;align-items:center;z-index:6;box-shadow:0 2px 8px #0002}
+.B .float{position:absolute;right:16px;top:64px;z-index:6;background:var(--white);border:1px solid var(--border);border-radius:var(--r);padding:10px;display:flex;flex-direction:column;gap:8px;align-items:center}
+
+/* Variant C: workbook spread, book page beside a canvas with a top strip */
+.C{background:#E4DFD3}
+.C .spread{display:grid;grid-template-columns:1fr 1fr;height:100%;padding:36px 48px 36px;gap:0}
+.C .page{background:var(--paper);padding:36px 44px;overflow:auto;border:1px solid var(--border)}
+.C .page.l{border-right:0;box-shadow:inset -18px 0 22px -20px #0003;border-radius:6px 0 0 6px}
+.C .page.r{box-shadow:inset 18px 0 22px -20px #0003;border-radius:0 6px 6px 0}
+.C .masthead{font-family:var(--serif);font-size:15px;display:flex;gap:20px;margin-bottom:22px;color:var(--slate)}
+.C .masthead a{color:inherit;text-decoration:none}.C .masthead a.on{color:var(--ink);border-bottom:1px solid var(--ink)}
+.C .page h1{font-size:44px;margin:4px 0 12px}
+.C .page .art{height:260px;margin:14px 0}
+.C .toc{display:flex;align-items:baseline;gap:6px;padding:7px 0}
+.C .toc .dots{flex:1;border-bottom:1px dotted var(--slate);transform:translateY(-4px)}
+.C .toc.sub{padding-left:18px;color:var(--slate)}
+.C.wk{display:grid;grid-template-columns:380px 1fr;height:100%}
+.C.wk .book{background:var(--paper);border-right:1px solid var(--border);padding:22px 28px;overflow:auto}
+.C .tabs{display:flex;gap:18px;border-bottom:1px solid var(--border);margin:12px 0 14px}
+.C .tabs button{background:none;border:0;padding:6px 0;color:var(--slate);border-bottom:2px solid transparent}
+.C .tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--teal)}
+.C .strip{height:56px;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--white);border-bottom:1px solid var(--border)}
+.C.wk .col{display:flex;flex-direction:column;min-width:0;min-height:0}
+</style>
+</head>
+<body>
+<div id="stage" class="stage"></div>
+<div id="bar" class="bar"></div>
+
+<script>
+/* ---------- state, params ---------- */
+const q = new URLSearchParams(location.search);
+const P = { variant: q.get('variant') || 'A', screen: q.get('screen') || 'workspace',
+            study: q.get('study') || 'silhouette', vp: q.get('vp') || 'fit' };
+const VARIANTS = ['A','B','C'];
+const NAMES = { A:'Rail + three columns', B:'Syllabus + canvas-first', C:'Workbook spread' };
+function setP(k,v){ const u=new URL(location.href); u.searchParams.set(k,v); history.replaceState(null,'',u); P[k]=v; render(); }
+
+const PALETTE = ['#2f3a40','#b8893f','#d9c9a0','#6f8f5a','#e8e0cf'];
+function fresh(study){
+  return { study, budget: study==='strokes' ? 30 : null, strokes:[], redo:[], tool:'brush',
+           size: study==='strokes' ? 38 : 16, color: study==='strokes' ? PALETTE[0] : '#000000',
+           note:'', view:'normal', saveState:'Saved', reviewing:false, drawer:false, tab:'steps' };
+}
+const W = { silhouette: fresh('silhouette'), strokes: fresh('strokes') };
+const cur = () => W[P.study];
+
+const BRIEF = {
+  silhouette:{
+    title:'Silhouette: design a readable creature', mins:'15 min', level:'Beginner',
+    principle:'A strong outer shape tells the viewer what a character is, and how it moves, before any detail shows.',
+    steps:['Fill the largest body shape in black.','Add the head as a second mass.','Add one or two features that make it recognisable: ears, a tail, a hat.','Use the eraser to carve gaps so the limbs read apart from the body.'],
+    assignment:'Design six forest inhabitants on the sheet: three shape families (round, squared, angular), two variations each.',
+    review:['Switch to the thumbnail. Can you tell the six apart?','Are the limbs and accessories readable?','Which two shapes are too similar, and what would change that?'],
+    next:'Step 2 of 4' },
+  strokes:{
+    title:'30 Brush Strokes: jug, lemons and cloth', mins:'15 min', level:'Beginner',
+    principle:'Deliberate, economical strokes train you to see large shapes, value masses and colour relationships.',
+    steps:['Squint at the reference and find the big silhouette.','Pick the large brush and a few swatches.','Place the largest masses first: table, jug, cloth.','Separate light from shadow. Keep a few strokes for the edges that matter.'],
+    assignment:'Interpret the reference in 30 strokes. Detail comes last.',
+    review:['What reads correctly before any detail?','Which marks could be combined into one?','Is the grouping of light and shadow clear?'],
+    next:'Step 1 of 4' }
+};
+
+/* ---------- little helpers ---------- */
+const ICON = { overview:'M4 11l8-6 8 6v8H4z', foundations:'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3z M5 17a3 3 0 013-3h11',
+  studies:'M12 4a8 8 0 100 16 8 8 0 000-16z M12 8a4 4 0 100 8 4 4 0 000-8z', studio:'M4 20l3-1 11-11-2-2L5 17z M14 6l2 2',
+  sketchbook:'M4 6h16v13H4z M4 10h16', back:'M15 5l-7 7 7 7', undo:'M9 7L4 12l5 5 M4 12h10a5 5 0 010 10', redo:'M15 7l5 5-5 5 M20 12H10a5 5 0 000 10',
+  menu:'M4 7h16 M4 12h16 M4 17h16' };
+const ico = n => `<svg class="ico" viewBox="0 0 24 24"><path d="${ICON[n]}"/></svg>`;
+function el(html){ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; }
+function fill(root, slots){ for(const [k,v] of Object.entries(slots)){ const s=root.querySelector(`[data-slot="${k}"]`); if(s) s.replaceWith(v); } return root; }
+let listeners = [];
+function bind(fn){ listeners.push(fn); fn(); }
+function refresh(){ listeners.forEach(f=>f()); }
+
+/* original placeholder art: invented creatures, still life */
+function creature(kind, c='#25272C'){
+  const f=`fill="${c}"`;
+  const k={
+    round:`<circle cx="50" cy="64" r="26" ${f}/><circle cx="50" cy="32" r="15" ${f}/><circle cx="40" cy="19" r="6" ${f}/><circle cx="60" cy="19" r="6" ${f}/><circle cx="82" cy="70" r="7" ${f}/>`,
+    square:`<rect x="26" y="46" width="48" height="36" ${f}/><rect x="30" y="16" width="40" height="30" ${f}/><rect x="26" y="82" width="10" height="10" ${f}/><rect x="64" y="82" width="10" height="10" ${f}/><rect x="74" y="56" width="16" height="8" ${f}/>`,
+    angular:`<polygon points="50,40 76,86 24,86" ${f}/><polygon points="50,12 62,40 38,40" ${f}/><polygon points="38,22 30,2 46,16" ${f}/><polygon points="62,22 70,2 54,16" ${f}/><polygon points="76,80 96,90 76,90" ${f}/>`
+  }[kind];
+  return `<svg viewBox="0 0 100 100">${k}</svg>`;
+}
+const trio = () => `<div style="display:flex;width:100%;height:100%;align-items:center;justify-content:space-around;padding:8px">${['round','square','angular'].map(k=>`<div style="width:30%">${creature(k)}</div>`).join('')}</div>`;
+const stillLife = () => `<svg viewBox="0 0 200 140"><rect width="200" height="140" fill="#e8e0cf"/><rect y="96" width="200" height="44" fill="#b8893f"/>
+  <path d="M120 96 L170 84 L190 100 L150 118z" fill="#d9c9a0"/>
+  <path d="M60 96 C44 90 46 58 60 48 L60 36 L82 36 L82 48 C98 58 98 90 82 96z" fill="#2f3a40"/>
+  <path d="M82 52 C98 50 100 70 84 76" fill="none" stroke="#2f3a40" stroke-width="5"/>
+  <ellipse cx="112" cy="94" rx="14" ry="10" fill="#e3c04b"/><ellipse cx="136" cy="98" rx="12" ry="9" fill="#d9b43a"/></svg>`;
+const illo = (k) => k==='strokes' ? stillLife() : trio();
+
+/* ---------- workspace parts, shared by all variants ---------- */
+function used(w){ return w.strokes.length; }
+function left(w){ return w.budget==null ? null : w.budget - used(w); }
+
+function canvasBox(){
+  const w=cur();
+  const box = el(`<div class="cvbox"><div class="cv"><canvas class="art-c" width="1000" height="680"></canvas><svg class="guide" viewBox="0 0 1000 680" preserveAspectRatio="none"></svg></div></div>`);
+  const cv=box.querySelector('.cv'), c=box.querySelector('canvas'), g=box.querySelector('svg.guide'), ctx=c.getContext('2d');
+  if(w.study==='silhouette'){ // guide layer: never part of the artwork
+    g.innerHTML = `<g stroke="#176A64" stroke-opacity=".35" stroke-dasharray="8 8" stroke-width="2"><line x1="333" y1="0" x2="333" y2="680"/><line x1="666" y1="0" x2="666" y2="680"/><line x1="0" y1="340" x2="1000" y2="340"/></g>
+      <g fill="#62666D" font-size="18" font-family="Inter,sans-serif"><text x="14" y="26">round</text><text x="347" y="26">squared</text><text x="680" y="26">angular</text></g>`;
+  }
+  function fit(){ const cs=getComputedStyle(box); const aw=box.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), ah=box.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom); if(aw<=0||ah<=0) return;
+    const s=Math.min(aw/1000, ah/680); cv.style.width=(1000*s)+'px'; cv.style.height=(680*s)+'px'; }
+  new ResizeObserver(fit).observe(box);
+  function paint(live){
+    ctx.clearRect(0,0,1000,680);
+    const all = live ? [...w.strokes, live] : w.strokes;
+    for(const s of all){
+      ctx.save(); ctx.lineCap='round'; ctx.lineJoin='round';
+      ctx.globalCompositeOperation = s.tool==='eraser' ? 'destination-out' : 'source-over';
+      ctx.strokeStyle=s.color; ctx.fillStyle=s.color; ctx.lineWidth=s.size;
+      if(s.pts.length===1){ ctx.beginPath(); ctx.arc(s.pts[0][0],s.pts[0][1],s.size/2,0,7); ctx.fill(); }
+      else { ctx.beginPath(); s.pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1])); ctx.stroke(); }
+      ctx.restore();
+    }
+  }
+  let live=null;
+  const pt=e=>{ const r=c.getBoundingClientRect(); return [(e.clientX-r.left)*1000/r.width,(e.clientY-r.top)*680/r.height]; };
+  c.addEventListener('pointerdown',e=>{
+    if(w.budget!=null && left(w)<=0){ w.note='No strokes left. Undo one, or go to review.'; refresh(); return; }
+    c.setPointerCapture(e.pointerId); w.note='';
+    live={tool:w.tool,size:w.tool==='eraser'?w.size*1.4:w.size,color:w.color,pts:[pt(e)]}; paint(live); refresh();
+  });
+  c.addEventListener('pointermove',e=>{ if(!live) return; live.pts.push(pt(e)); paint(live); });
+  c.addEventListener('pointerup',()=>{ if(!live) return; w.strokes.push(live); w.redo=[]; live=null; paint(); save(); refresh(); });
+  c.addEventListener('pointercancel',()=>{ live=null; paint(); });   // cancelled gestures never count
+  bind(()=>{ paint(live);
+    c.style.filter = w.view==='silhouette' ? 'brightness(0)' : w.view==='gray' ? 'grayscale(1)' : '';
+    cv.style.transform = w.view==='mirror' ? 'scaleX(-1)' : ''; });
+  box._art=c; return box;
+}
+let saveTimer; function save(){ const w=cur(); w.saveState='Saving…'; clearTimeout(saveTimer); saveTimer=setTimeout(()=>{w.saveState='Saved'; refresh();},700); }
+
+function undoRedo(){
+  const w=cur(); const n=el(`<span class="row"><button class="btn sm" data-u title="Undo">${ico('undo')}</button><button class="btn sm" data-r title="Redo">${ico('redo')}</button></span>`);
+  n.querySelector('[data-u]').onclick=()=>{ const s=w.strokes.pop(); if(s){w.redo.push(s); w.note=''; save(); refresh();} };
+  n.querySelector('[data-r]').onclick=()=>{ if(w.budget!=null && left(w)<=0) return; const s=w.redo.pop(); if(s){w.strokes.push(s); save(); refresh();} };
+  bind(()=>{ n.querySelector('[data-u]').disabled=!w.strokes.length; n.querySelector('[data-r]').disabled=!w.redo.length || (w.budget!=null && left(w)<=0); });
+  return n;
+}
+function counter(){
+  const w=cur(); const n=el(`<span class="counter"><span data-t></span><span class="note" data-n></span><button class="btn sm primary" data-go hidden>Go to review</button></span>`);
+  n.querySelector('[data-go]').onclick=()=>{ w.reviewing=true; render(); };
+  bind(()=>{ const l=left(w); n.hidden = l===null;
+    if(l!==null){ n.querySelector('[data-t]').textContent=`${l} of ${w.budget} strokes left`;
+      n.querySelector('[data-n]').textContent=w.note; n.querySelector('[data-go]').hidden = l>0; } });
+  return n;
+}
+function saveState(){ const n=el(`<span class="saved" aria-live="polite"></span>`); bind(()=>n.textContent=cur().saveState); return n; }
+function tools(horizontal){
+  const w=cur(); const sil=w.study==='silhouette';
+  const n=el(`<div class="row" style="${horizontal?'':'flex-direction:column;align-items:stretch'};gap:10px">
+    <div class="row" style="gap:8px"><button class="btn sm" data-t="brush">Brush</button>${sil?'<button class="btn sm" data-t="eraser">Eraser</button>':''}</div>
+    <label class="row muted" style="gap:8px;font-size:13px">Size <input type="range" min="4" max="60" data-size style="width:${horizontal?110:'100%'}px"></label>
+    <div class="row" style="gap:8px;flex-wrap:wrap" data-sw></div></div>`);
+  n.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{w.tool=b.dataset.t; refresh();});
+  n.querySelector('[data-size]').oninput=e=>{w.size=+e.target.value; refresh();};
+  const sw=n.querySelector('[data-sw]');
+  (sil?['#000000']:PALETTE).forEach(c=>{ const b=el(`<button class="sw" style="background:${c}" aria-label="Colour ${c}"></button>`); b.onclick=()=>{w.color=c;w.tool='brush';refresh();}; b.dataset.c=c; sw.append(b); });
+  bind(()=>{ n.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',w.tool===b.dataset.t));
+    n.querySelector('[data-size]').value=w.size; sw.querySelectorAll('.sw').forEach(b=>b.setAttribute('aria-pressed',w.color===b.dataset.c)); });
+  return n;
+}
+function preview(){
+  const w=cur(); const sil=w.study==='silhouette';
+  const n=el(`<div class="row" style="gap:10px"><div class="seg">
+    <button data-v="normal">Full</button>${sil?'<button data-v="silhouette">Silhouette</button>':''}<button data-v="gray">Gray</button><button data-v="mirror">Mirror</button></div>
+    <canvas class="thumb" width="120" height="82" title="Thumbnail"></canvas></div>`);
+  n.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{w.view=b.dataset.v;refresh();});
+  const t=n.querySelector('canvas'), tc=t.getContext('2d');
+  bind(()=>{ n.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',w.view===b.dataset.v));
+    const art=document.querySelector('.art-c'); tc.clearRect(0,0,120,82); tc.fillStyle='#FEFCF7'; tc.fillRect(0,0,120,82);
+    if(art){ tc.filter = sil ? 'brightness(0)' : 'none'; tc.drawImage(art,0,0,120,82); tc.filter='none'; } });
+  return n;
+}
+function brief(){
+  const b=BRIEF[P.study];
+  return el(`<div><div class="eyebrow">${P.study==='strokes'?'Challenge':'Study'} · ${b.mins} · ${b.level}</div>
+    <h3 style="font-size:20px;margin:6px 0 8px">${b.title}</h3><p style="margin:0 0 12px">${b.principle}</p>
+    <div class="art" style="height:110px;margin-bottom:6px">${illo(P.study)}</div><div class="cap">${P.study==='strokes'?'Reference: jug, lemons and cloth.':'Same creature family, three shape types.'}</div>
+    <h3 style="font-size:15px;margin:16px 0 6px">Getting started</h3><ol class="steps">${b.steps.map(s=>`<li>${s}</li>`).join('')}</ol>
+    <h3 style="font-size:15px;margin:12px 0 6px">Assignment</h3><p style="margin:0">${b.assignment}</p></div>`);
+}
+function reviewOverlay(){
+  const w=cur(), b=BRIEF[P.study];
+  const o=el(`<div class="review"><div class="sheet"><div class="eyebrow">Review</div><h2 style="font-size:26px;margin:4px 0">Look at what you made</h2>
+    <p class="muted" style="margin:0">${w.budget? `${used(w)} of ${w.budget} strokes used.`:'Compare at full size, then as a thumbnail.'}</p>
+    <ul>${b.review.map(r=>`<li>${r}</li>`).join('')}</ul>
+    <div class="row"><button class="btn" data-back>Back to drawing</button><button class="btn primary" data-fin>Save and finish</button></div></div></div>`);
+  o.querySelector('[data-back]').onclick=()=>{w.reviewing=false;render();};
+  o.querySelector('[data-fin]').onclick=()=>{w.reviewing=false;render();};
+  return o;
+}
+
+/* ---------- dashboard data ---------- */
+const COURSES = [
+  { name:'Drawing Foundations', lessons:[['L01','Confident Marks','mark-making',10,'Saved attempt'],['L02','Blob to Character','imagination',15,''],['L03','Shape Language','shape',15,'']] },
+  { name:'Shape & Silhouette', lessons:[['L04','Read the Shadow','silhouette',15,'2 attempts'],['L05','Negative Space','silhouette',15,'']] } ];
+const RECENT = [['round','Tuesday'],['square','Sunday'],['angular','Last week'],['round','Last week']];
+
+/* ---------- Variant A ---------- */
+function railA(on){
+  return `<nav class="rail"><div class="mark">Silhou&shy;metry</div>${[['overview','Overview'],['foundations','Foundations'],['studies','Studies'],['studio','Studio'],['sketchbook','Sketchbook']]
+    .map(([k,l])=>`<a class="${on===k?'on':''}">${ico(k)}${l}</a>`).join('')}</nav>`;
+}
+function dashA(){
+  return el(`<div class="A" style="display:flex;height:100%">${railA('overview')}<div class="main">
+    <div class="hero"><div><div class="eyebrow">Featured study</div><h1>Silhouette: a readable creature</h1>
+      <p class="muted" style="font-size:17px;margin:0 0 18px">A strong outer shape tells the viewer what a character is before any detail shows.</p>
+      <div class="row"><button class="btn primary" data-go="silhouette">Begin Study</button><span class="muted">15 min · Beginner</span></div></div>
+      <div class="art">${trio()}</div></div>
+    <h2>Continue</h2><p class="muted" style="margin:0 0 6px">Drawing Foundations · L02 Blob to Character · saved Tuesday</p>
+    <h2>Recent drawings</h2><div class="shelf">${RECENT.map(([k,d])=>`<div><div class="art">${creature(k).replace('<svg','<svg style="width:46%;height:90%"')}</div><div class="cap">${d}</div></div>`).join('')}</div>
+    <h2>Studies</h2><div class="row" style="gap:12px;margin-top:8px"><button class="btn" data-go="strokes">30 Brush Strokes</button><button class="btn" data-go="silhouette">Silhouette Maker</button><span class="muted">Studio is always open for a blank canvas.</span></div></div></div>`);
+}
+function workA(){
+  const root=el(`<div class="A fill"><div class="row topbar"><button class="btn sm" data-home>${ico('back')} Studies</button>
+    <div class="grow"><b style="font-family:var(--serif);font-size:17px">${BRIEF[P.study].title}</b></div><span data-slot="save"></span><span class="muted">${BRIEF[P.study].next}</span></div>
+    <div class="wcols"><aside class="left"><div data-slot="brief"></div></aside><div class="grow fill" data-slot="canvas"></div>
+    <aside class="right"><div class="eyebrow">Tools</div><div data-slot="tools"></div><div class="eyebrow">Preview</div><div data-slot="prev"></div></aside></div>
+    <div class="row botbar"><span data-slot="ur"></span><div class="grow" style="text-align:center" data-slot="counter"></div><button class="btn" data-fin>Review</button></div></div>`);
+  fill(root,{save:saveState(),brief:brief(),canvas:canvasBox(),tools:tools(false),prev:previewA(),ur:undoRedo(),counter:counter()});
+  root.querySelector('[data-fin]').onclick=()=>{cur().reviewing=true;render();};
+  return root;
+}
+function previewA(){ const p=preview(); p.style.flexDirection='column'; p.style.alignItems='stretch'; return p; }
+
+/* ---------- Variant B ---------- */
+function navB(on){ return `<div class="row nav"><span class="logo">Silhoumetry</span>${['Overview','Foundations','Studies','Studio','Sketchbook'].map(x=>`<a class="${x===on?'on':''}">${x}</a>`).join('')}</div>`; }
+function dashB(){
+  return el(`<div class="B" style="height:100%">${navB('Foundations')}<div class="syl"><div>
+    <div class="eyebrow">Foundations</div><h1>Course syllabus</h1><p class="muted" style="margin:0">Start anywhere. Lessons overlap and none of them locks another.</p>
+    ${COURSES.map(c=>`<div class="course"><h2>${c.name}</h2>${c.lessons.map(l=>`<div class="les"><span class="n">${l[0]}</span><div><div class="t">${l[1]}</div><div class="cap" style="margin:0">${l[2]}</div></div>
+      <span class="muted">${l[4]||''}</span><span class="muted">${l[3]} min</span><button class="btn sm" data-go="silhouette">Open</button></div>`).join('')}</div>`).join('')}
+    </div><div class="aside"><div class="eyebrow">Continue</div><h2 style="font-size:22px;margin:6px 0">L02 Blob to Character</h2><div class="art">${creature('round')}</div>
+      <button class="btn primary" data-go="silhouette">Resume</button>
+      <div class="eyebrow" style="margin-top:28px">Studies you can repeat</div>
+      <div style="margin-top:8px"><button class="btn" style="width:100%;margin-bottom:8px" data-go="strokes">30 Brush Strokes</button><button class="btn" style="width:100%" data-go="silhouette">Silhouette Maker</button></div></div></div></div>`);
+}
+function workB(){
+  const w=cur();
+  const root=el(`<div class="B ws"><div data-slot="canvas"></div>
+    <div class="row top"><button class="btn sm" data-home>${ico('back')}</button><button class="btn sm" data-d>${ico('menu')} Brief</button>
+      <b style="font-family:var(--serif)">${BRIEF[P.study].title}</b><span class="grow"></span><span data-slot="save"></span></div>
+    <aside class="drawer ${w.drawer?'open':''}"><div data-slot="brief"></div></aside>
+    <div class="float"><div class="eyebrow">Preview</div><div data-slot="prev"></div></div>
+    <div class="pill"><span data-slot="ur"></span><span data-slot="tools"></span><span data-slot="counter"></span><button class="btn sm primary" data-fin>Review</button></div></div>`);
+  fill(root,{canvas:canvasBox(),save:saveState(),brief:brief(),prev:previewB(),ur:undoRedo(),tools:tools(true),counter:counter()});
+  root.querySelector('[data-d]').onclick=()=>{w.drawer=!w.drawer; root.querySelector('.drawer').classList.toggle('open',w.drawer);};
+  root.querySelector('[data-fin]').onclick=()=>{w.reviewing=true;render();};
+  return root;
+}
+function previewB(){ const p=preview(); p.style.flexDirection='column'; p.querySelector('.seg').style.flexDirection='column'; return p; }
+
+/* ---------- Variant C ---------- */
+function dashC(){
+  return el(`<div class="C" style="height:100%"><div class="spread">
+    <div class="page l"><div class="masthead"><b style="color:var(--ink)">Silhoumetry</b><a class="on">Overview</a><a>Foundations</a><a>Studies</a><a>Studio</a><a>Sketchbook</a></div>
+      <div class="eyebrow">Today's study</div><h1>Silhouette: a readable creature</h1>
+      <p style="font-size:17px;margin:0">A strong outer shape tells the viewer what a character is before any detail shows.</p>
+      <div class="art">${trio()}</div><div class="cap">Three shape families. Original designs.</div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" data-go="silhouette">Begin Study</button><span class="muted">15 min · Beginner</span></div></div>
+    <div class="page r"><div class="masthead" style="justify-content:flex-end"><span>Contents</span></div>
+      <h2 style="font-size:22px;margin-bottom:6px">Drawing Foundations</h2>${COURSES[0].lessons.map(l=>`<div class="toc"><span>${l[0]}</span><span>${l[1]}</span><span class="dots"></span><span class="muted">${l[3]} min</span></div>`).join('')}
+      <h2 style="font-size:22px;margin:22px 0 6px">Shape &amp; Silhouette</h2>${COURSES[1].lessons.map(l=>`<div class="toc"><span>${l[0]}</span><span>${l[1]}</span><span class="dots"></span><span class="muted">${l[3]} min</span></div>`).join('')}
+      <h2 style="font-size:22px;margin:22px 0 6px">Studies</h2>
+      <div class="toc"><span>30 Brush Strokes</span><span class="dots"></span><a href="#" data-go="strokes" style="color:var(--teal)">open</a></div>
+      <div class="toc"><span>Silhouette Maker</span><span class="dots"></span><a href="#" data-go="silhouette" style="color:var(--teal)">open</a></div>
+      <h2 style="font-size:22px;margin:22px 0 6px">Sketchbook</h2><div class="toc sub"><span>4 drawings, last saved Tuesday</span></div></div></div></div>`);
+}
+function workC(){
+  const w=cur(), b=BRIEF[P.study];
+  const root=el(`<div class="C wk"><aside class="book"><div class="row"><button class="btn sm" data-home>${ico('back')} Studies</button><span class="grow"></span><span class="muted">${b.next}</span></div>
+      <div class="eyebrow" style="margin-top:14px">${P.study==='strokes'?'Challenge':'Study'} · ${b.mins}</div><h2 style="font-size:26px;margin-top:4px">${b.title}</h2>
+      <div class="tabs"><button data-tab="principle">Principle</button><button data-tab="steps">Steps</button><button data-tab="review">Review</button></div><div data-body></div></aside>
+    <div class="col"><div class="strip"><span data-slot="tools"></span><span class="grow"></span><span data-slot="ur"></span><span data-slot="counter"></span><span data-slot="save"></span></div>
+      <div class="col grow" data-slot="canvas"></div><div class="row" style="padding:8px 14px;background:var(--white);border-top:1px solid var(--border)"><span class="muted">Preview</span><span data-slot="prev"></span><span class="grow"></span><button class="btn primary" data-fin>Review</button></div></div></div>`);
+  fill(root,{tools:tools(true),ur:undoRedo(),counter:counter(),save:saveState(),canvas:canvasBox(),prev:preview()});
+  const body=root.querySelector('[data-body]');
+  const bodies={ principle:()=>`<p style="margin:0 0 12px">${b.principle}</p><div class="art" style="height:150px">${illo(P.study)}</div><div class="cap">${P.study==='strokes'?'Reference: jug, lemons and cloth.':'Round, squared and angular shapes.'}</div><p class="muted">${b.assignment}</p>`,
+    steps:()=>`<ol class="steps">${b.steps.map(s=>`<li>${s}</li>`).join('')}</ol>`,
+    review:()=>`<ul class="steps">${b.review.map(s=>`<li>${s}</li>`).join('')}</ul>` };
+  const show=()=>{ body.innerHTML=bodies[w.tab](); root.querySelectorAll('[data-tab]').forEach(t=>t.setAttribute('aria-pressed',t.dataset.tab===w.tab)); };
+  root.querySelectorAll('[data-tab]').forEach(t=>t.onclick=()=>{w.tab=t.dataset.tab;show();}); show();
+  root.querySelector('[data-fin]').onclick=()=>{w.reviewing=true;render();};
+  return root;
+}
+
+/* ---------- render, switcher ---------- */
+const SCREENS = { A:{dashboard:dashA,workspace:workA}, B:{dashboard:dashB,workspace:workB}, C:{dashboard:dashC,workspace:workC} };
+function render(){
+  listeners=[];
+  const st=document.getElementById('stage'); st.className='stage'+(P.vp==='tablet'?' tablet':''); document.body.classList.toggle('tpad',P.vp==='tablet'); st.innerHTML='';
+  const view = SCREENS[P.variant][P.screen]();
+  st.append(view);
+  view.querySelectorAll('[data-go]').forEach(b=>b.onclick=e=>{ e.preventDefault(); P.study=b.dataset.go; const u=new URL(location.href); u.searchParams.set('study',P.study); u.searchParams.set('screen','workspace'); history.replaceState(null,'',u); P.screen='workspace'; render(); });
+  view.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>setP('screen','dashboard'));
+  if(P.screen==='workspace' && cur().reviewing) st.append(reviewOverlay());
+  drawBar();
+}
+function drawBar(){
+  const bar=document.getElementById('bar'); const i=VARIANTS.indexOf(P.variant);
+  const b=(t,fn,on)=>{ const x=document.createElement('button'); x.textContent=t; if(on) x.className='on'; x.onclick=fn; return x; };
+  const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=`${P.variant} (${NAMES[P.variant]})`;
+  const sep=()=>Object.assign(document.createElement('span'),{className:'sep'});
+  bar.replaceChildren(b('←',()=>setP('variant',VARIANTS[(i+2)%3])),lbl,b('→',()=>setP('variant',VARIANTS[(i+1)%3])),sep(),
+    b('Dashboard',()=>setP('screen','dashboard'),P.screen==='dashboard'),b('Workspace',()=>setP('screen','workspace'),P.screen==='workspace'),sep(),
+    b('Silhouette',()=>setP('study','silhouette'),P.study==='silhouette'),b('30 strokes',()=>setP('study','strokes'),P.study==='strokes'),sep(),
+    b('Fit',()=>setP('vp','fit'),P.vp==='fit'),b('Tablet 1180×820',()=>setP('vp','tablet'),P.vp==='tablet'));
+}
+addEventListener('keydown',e=>{ if(/INPUT|TEXTAREA/.test(document.activeElement.tagName)||document.activeElement.isContentEditable) return;
+  const i=VARIANTS.indexOf(P.variant); if(e.key==='ArrowLeft') setP('variant',VARIANTS[(i+2)%3]); if(e.key==='ArrowRight') setP('variant',VARIANTS[(i+1)%3]); });
+render();
+</script>
+</body>
+</html>
