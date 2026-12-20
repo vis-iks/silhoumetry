@@ -127,7 +127,12 @@ svg.ico{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.6;st
 .C .toc .dots{flex:1;border-bottom:1px dotted var(--slate);transform:translateY(-4px)}
 .C .toc.sub{padding-left:18px;color:var(--slate)}
 .C.wk{display:grid;grid-template-columns:380px 1fr;height:100%}
-.C.wk.D{grid-template-columns:300px 1fr}
+.C.wk.D{grid-template-columns:clamp(140px,var(--bw,300px),60%) 10px 1fr}
+.C.wk.D .book{padding:14px;overflow:auto;border-right:0}
+.split{cursor:col-resize;background:var(--border);touch-action:none;display:flex;align-items:center;justify-content:center}
+.split i{width:4px;height:44px;border-radius:2px;background:var(--slate);opacity:.55}
+.split:hover,.split:focus-visible{background:var(--teal)}
+.ex svg{width:100%;height:100%}
 .C.wk .book{background:var(--paper);border-right:1px solid var(--border);padding:22px 28px;overflow:auto}
 .C .tabs{display:flex;gap:18px;border-bottom:1px solid var(--border);margin:12px 0 14px}
 .C .tabs button{background:none;border:0;padding:6px 0;color:var(--slate);border-bottom:2px solid transparent}
@@ -218,7 +223,7 @@ function canvasBox(){
   const cv=box.querySelector('.cv'), c=box.querySelector('canvas'), g=box.querySelector('svg.guide'), ctx=c.getContext('2d');
   if(w.study==='silhouette'){ // guide layer: never part of the artwork
     g.innerHTML = `<g stroke="#176A64" stroke-opacity=".35" stroke-dasharray="8 8" stroke-width="2"><line x1="333" y1="0" x2="333" y2="680"/><line x1="666" y1="0" x2="666" y2="680"/><line x1="0" y1="340" x2="1000" y2="340"/></g>
-      <g fill="#62666D" font-size="18" font-family="Inter,sans-serif"><text x="14" y="26">round</text><text x="347" y="26">squared</text><text x="680" y="26">angular</text></g>`;
+      `;
   }
   function fit(){ const cs=getComputedStyle(box); const aw=box.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), ah=box.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom); if(aw<=0||ah<=0) return;
     const s=Math.min(aw/1000, ah/680); cv.style.width=(1000*s)+'px'; cv.style.height=(680*s)+'px'; }
@@ -304,12 +309,13 @@ function brief(){
     <h3 style="font-size:15px;margin:12px 0 6px">Assignment</h3><p style="margin:0">${b.assignment}</p></div>`);
 }
 function reviewOverlay(){
-  const w=cur(), b=BRIEF[P.study];
-  const o=el(`<div class="review"><div class="sheet"><div class="eyebrow">Review</div><h2 style="font-size:26px;margin:4px 0">Look at what you made</h2>
-    <p class="muted" style="margin:0">${w.budget? `${used(w)} of ${w.budget} strokes used.`:'Compare at full size, then as a thumbnail.'}</p>
-    <ul>${b.review.map(r=>`<li>${r}</li>`).join('')}</ul>
-    <div class="row"><button class="btn" data-back>Back to drawing</button><button class="btn primary" data-fin>Save and finish</button></div></div></div>`);
+  const w=cur(); const art=document.querySelector('.art-c'); const mine=art?art.toDataURL():'';
+  const o=el(`<div class="review"><div class="sheet" style="max-width:900px;width:92%"><div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+    <div><div class="art" style="aspect-ratio:1000/680;overflow:hidden"><img src="${mine}" alt="Your drawing" style="width:100%;height:100%;object-fit:contain"></div><div class="cap">Yours</div></div>
+    <div><div class="art ex" style="aspect-ratio:1000/680">${illo(P.study)}</div><div class="cap">Example</div></div></div>
+    <div class="row" style="margin-top:20px"><button class="btn" data-back>Back to drawing</button><button class="btn" data-retry>Retry</button><span class="grow"></span><button class="btn primary" data-fin>Save and finish</button></div></div></div>`);
   o.querySelector('[data-back]').onclick=()=>{w.reviewing=false;render();};
+  o.querySelector('[data-retry]').onclick=()=>{W[P.study]=fresh(P.study);render();};   // Retry = a new Attempt
   o.querySelector('[data-fin]').onclick=()=>{w.reviewing=false;render();};
   return o;
 }
@@ -347,6 +353,28 @@ const COURSES = [
   { name:'Drawing Foundations', lessons:[['L01','Confident Marks','mark-making',10,'Saved attempt'],['L02','Blob to Character','imagination',15,''],['L03','Shape Language','shape',15,'']] },
   { name:'Shape & Silhouette', lessons:[['L04','Read the Shadow','silhouette',15,'2 attempts'],['L05','Negative Space','silhouette',15,'']] } ];
 const RECENT = [['round','Tuesday'],['square','Sunday'],['angular','Last week'],['round','Last week']];
+
+
+/* ---------- Lesson page (new): a short read before drawing. Same for every variant. ---------- */
+const LESSON = {
+  silhouette:{ title:'Silhouette', mins:'15 min', principle:'A strong outer shape tells you what a character is before any detail shows.',
+    steps:['Fill the biggest shape','Add the head','Add one telling feature','Erase gaps between limbs'], task:'Six creatures: round, squared, angular, two of each.',
+    ex:[[trio(),'Same creature, six outer shapes.'],[`<div style="display:flex;width:100%;height:100%;align-items:center;justify-content:space-around;padding:8px"><div style="width:34%">${creature('round')}</div><div style="width:34%">${creature('angular')}</div></div>`,'Same pose. Open gaps show the action.'],[`<div style="display:flex;width:100%;height:100%;align-items:flex-end;justify-content:space-around;padding:14px">${['round','square','angular'].map(k=>`<div style="width:14%">${creature(k)}</div>`).join('')}</div>`,'At thumbnail size, two of these merge.']] },
+  strokes:{ title:'30 Brush Strokes', mins:'10 min', principle:'Few strokes force you to see the big shapes, light and colour first.',
+    steps:['Squint: find the big shape','Block in the masses','Split light and shadow','Save strokes for the edges'], task:'Paint the reference in 30 strokes.',
+    ex:[[stillLife(),'Reference: jug, lemons, cloth.'],[`<div style="width:100%;height:100%;filter:blur(5px)">${stillLife()}</div>`,'Block-in: the big masses.'],[`<div style="width:100%;height:100%;filter:grayscale(1)">${stillLife()}</div>`,'Light and shadow split.']] } };
+function lessonScreen(){
+  const L=LESSON[P.study];
+  const v=el(`<div class="A" style="display:flex;height:100%">${railA('studies')}<div class="main"><div style="max-width:1000px">
+    <button class="btn sm" data-home>${ico('back')} Studies</button>
+    <div class="eyebrow" style="margin-top:22px">${L.mins}</div><h1 style="font-size:44px;margin:4px 0 10px">${L.title}</h1>
+    <p style="font-size:20px;margin:0 0 22px;max-width:640px">${L.principle}</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:18px">${L.ex.map(([svg,c])=>`<div><div class="art ex" style="aspect-ratio:3/2">${svg}</div><div class="cap" style="font-size:14px">${c}</div></div>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:36px;margin-top:26px;align-items:start"><ol class="steps" style="font-size:18px;margin:0">${L.steps.map(x=>`<li>${x}</li>`).join('')}</ol>
+    <div><p style="font-size:18px;margin:0 0 18px"><b>Your turn.</b> ${L.task}</p><button class="btn primary" data-start>Start drawing</button></div></div></div></div></div>`);
+  v.querySelector('[data-start]').onclick=()=>setP('screen','workspace');
+  return v;
+}
 
 /* ---------- Variant A ---------- */
 function railA(on){
@@ -439,29 +467,36 @@ function workC(){
 
 /* ---------- Variant D: the chosen mix. A's dashboard, C's workspace with less text, plus a timebox ---------- */
 function workD(){
-  const w=cur(), b=BRIEF[P.study];
-  const root=el(`<div class="C wk D"><aside class="book"><button class="btn sm" data-home>${ico('back')} Studies</button>
-      <h2 style="font-size:24px;margin:16px 0 12px">${P.study==='strokes'?'30 Brush Strokes':'Silhouette'}</h2>
-      <div class="art" style="height:150px">${illo(P.study)}</div>
-      <ol class="steps" style="margin-top:16px;font-size:16px">${b.short.map(x=>`<li>${x}</li>`).join('')}</ol>
-      <p class="muted" style="margin:14px 0 0">${b.goal}</p></aside>
+  const w=cur();
+  const root=el(`<div class="C wk D"><aside class="book"><button class="btn sm" data-home aria-label="Back to Studies">${ico('back')}</button>
+      <div class="art ex" style="margin-top:14px;aspect-ratio:3/2">${illo(P.study)}</div></aside>
+    <div class="split" role="separator" aria-orientation="vertical" aria-label="Resize example" tabindex="0" title="Drag to resize. Double-click to reset."><i></i></div>
     <div class="col"><div class="strip"><span data-slot="tools"></span><span class="grow"></span><span data-slot="ur"></span><span data-slot="save"></span></div>
       <div class="strip" style="height:48px;background:var(--ivory)"><span data-slot="setup"></span><span data-slot="timer"></span><span data-slot="counter"></span><span class="grow"></span><button class="btn sm primary" data-fin>Review</button></div>
       <div class="col grow" data-slot="canvas"></div>
       <div class="row" style="padding:8px 14px;background:var(--white);border-top:1px solid var(--border)"><span data-slot="prev"></span></div></div></div>`);
   fill(root,{tools:tools(true),ur:undoRedo(),save:saveState(),setup:setup(),timer:(()=>{const t=timerEl(); bind(()=>t.hidden=!w.started); return t;})(),counter:counter(),canvas:canvasBox(),prev:preview()});
+  // resizable example: drag the divider (touch and pen work too), arrow keys nudge, double-click resets
+  const sp=root.querySelector('.split'); const set=px=>{ w.bw=Math.max(140,px); root.style.setProperty('--bw',w.bw+'px'); };
+  set(w.bw||300);
+  sp.addEventListener('pointerdown',e=>{ sp.setPointerCapture(e.pointerId); sp.dragging=true; });
+  sp.addEventListener('pointermove',e=>{ if(sp.dragging) set(e.clientX-root.getBoundingClientRect().left); });
+  sp.addEventListener('pointerup',()=>sp.dragging=false);
+  sp.addEventListener('dblclick',()=>set(300));
+  sp.addEventListener('keydown',e=>{ e.stopPropagation(); if(e.key==='ArrowLeft') set((w.bw||300)-24); if(e.key==='ArrowRight') set((w.bw||300)+24); });
   root.querySelector('[data-fin]').onclick=()=>{w.reviewing=true;render();};
   return root;
 }
 
 /* ---------- render, switcher ---------- */
 const SCREENS = { D:{dashboard:dashA,workspace:workD}, A:{dashboard:dashA,workspace:workA}, B:{dashboard:dashB,workspace:workB}, C:{dashboard:dashC,workspace:workC} };
+for(const v of Object.keys(SCREENS)) SCREENS[v].lesson=lessonScreen;
 function render(){
   listeners=[];
   const st=document.getElementById('stage'); st.className='stage'+(P.vp==='tablet'?' tablet':''); document.body.classList.toggle('tpad',P.vp==='tablet'); st.innerHTML='';
   const view = SCREENS[P.variant][P.screen]();
   st.append(view);
-  view.querySelectorAll('[data-go]').forEach(b=>b.onclick=e=>{ e.preventDefault(); P.study=b.dataset.go; const u=new URL(location.href); u.searchParams.set('study',P.study); u.searchParams.set('screen','workspace'); history.replaceState(null,'',u); P.screen='workspace'; render(); });
+  view.querySelectorAll('[data-go]').forEach(b=>b.onclick=e=>{ e.preventDefault(); P.study=b.dataset.go; const u=new URL(location.href); u.searchParams.set('study',P.study); u.searchParams.set('screen','lesson'); history.replaceState(null,'',u); P.screen='lesson'; render(); });
   view.querySelectorAll('[data-home]').forEach(b=>b.onclick=()=>setP('screen','dashboard'));
   if(P.screen==='workspace' && cur().reviewing) st.append(reviewOverlay());
   drawBar();
@@ -472,7 +507,7 @@ function drawBar(){
   const lbl=document.createElement('span'); lbl.className='lbl'; lbl.textContent=`${P.variant} (${NAMES[P.variant]})`;
   const sep=()=>Object.assign(document.createElement('span'),{className:'sep'});
   bar.replaceChildren(b('←',()=>setP('variant',VARIANTS[(i+VARIANTS.length-1)%VARIANTS.length])),lbl,b('→',()=>setP('variant',VARIANTS[(i+1)%VARIANTS.length])),sep(),
-    b('Dashboard',()=>setP('screen','dashboard'),P.screen==='dashboard'),b('Workspace',()=>setP('screen','workspace'),P.screen==='workspace'),sep(),
+    b('Dashboard',()=>setP('screen','dashboard'),P.screen==='dashboard'),b('Lesson',()=>setP('screen','lesson'),P.screen==='lesson'),b('Workspace',()=>setP('screen','workspace'),P.screen==='workspace'),sep(),
     b('Silhouette',()=>setP('study','silhouette'),P.study==='silhouette'),b('30 strokes',()=>setP('study','strokes'),P.study==='strokes'),sep(),
     b('Fit',()=>setP('vp','fit'),P.vp==='fit'),b('Tablet 1180×820',()=>setP('vp','tablet'),P.vp==='tablet'));
 }
