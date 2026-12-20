@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<!-- PROTOTYPE, throwaway. Host page for the Klecks engine spike: drives the patched engine and shows the state of each test. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Klecks engine spike</title>
+<style>
+    * { box-sizing: border-box; }
+    body { margin: 0; display: flex; height: 100vh; font: 13px/1.4 system-ui, sans-serif; color: #25272C; background: #F7F5EF; }
+    #panel { width: 380px; overflow-y: auto; padding: 10px 12px; border-right: 1px solid #DAD6CF; }
+    #stage { flex: 1; position: relative; }
+    iframe { border: 0; width: 100%; height: 100%; display: block; }
+    h1 { font-size: 15px; margin: 0 0 4px; }
+    h2 { font-size: 13px; margin: 14px 0 4px; border-top: 1px solid #DAD6CF; padding-top: 8px; }
+    button, select { font: inherit; margin: 2px 2px 2px 0; padding: 3px 7px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+    .big { font-size: 22px; font-variant-numeric: tabular-nums; }
+    .ok { color: #176A64; font-weight: 600; }
+    .bad { color: #B85D49; font-weight: 600; }
+    .muted { color: #62666D; }
+    pre { white-space: pre-wrap; margin: 4px 0; font-size: 12px; }
+    #log { height: 190px; overflow-y: auto; background: #fff; border: 1px solid #DAD6CF; padding: 4px; font: 11px/1.35 ui-monospace, monospace; }
+    #previews { display: flex; gap: 6px; flex-wrap: wrap; }
+    #previews figure { margin: 0; }
+    #previews canvas, #previews img { width: 108px; height: 108px; border: 1px solid #DAD6CF; image-rendering: auto;
+        background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 12px 12px; }
+    figcaption { font-size: 11px; color: #62666D; }
+</style>
+</head>
+<body>
+<div id="panel">
+    <h1>Klecks engine spike</h1>
+    <div class="muted">Prototype. Pinned Klecks <code>b86ba7d</code> plus the spike patch. The live state of each test is shown below.</div>
+
+    <h2>Setup</h2>
+    <div class="row">
+        Canvas <select id="size"><option>1024</option><option>2048</option></select>
+        <button id="restart">New document</button>
+    </div>
+    <div class="muted">Layers: 0 Paper (locked) · 1 Artwork · 2 Guide (locked)</div>
+
+    <h2>Rules (Constraint presets)</h2>
+    <div class="row">
+        <button data-preset="free">Free</button>
+        <button data-preset="silhouette">Silhouette</button>
+        <button data-preset="thirty">30 strokes</button>
+        <button data-preset="three">3 strokes (quick)</button>
+    </div>
+    <pre id="policy" class="muted"></pre>
+    <div>Strokes used: <span id="budget" class="big">0</span></div>
+    <div class="row"><button id="hundo">Host undo</button><button id="hredo">Host redo</button></div>
+    <div class="muted">Try: a tap, a long stroke, pan with space or the middle button, zoom with the wheel, undo with Ctrl+Z, redo with Ctrl+Y. In the presets, try the Enter fill, Delete clear, bucket (G), text (T) and switching to a locked layer.</div>
+
+    <h2>Gesture events</h2>
+    <div class="row"><button id="armCancel">Cancel my next stroke after 600 ms</button></div>
+    <div class="muted">Arm it, then draw a long stroke and keep drawing. A synthetic pointercancel fires mid-stroke. Expected: the mark disappears, nothing is counted, and redo can't bring it back.</div>
+    <div id="pointer" class="muted"></div>
+
+    <h2>Persistence</h2>
+    <div class="row"><button id="roundtrip">Save PSD, reload engine, compare layers</button></div>
+    <pre id="persist"></pre>
+
+    <h2>Previews (from the artwork layer only)</h2>
+    <div class="row">
+        <button id="previewBtn">Render previews</button>
+        <label><input type="checkbox" id="mirror"> Mirror view</label>
+    </div>
+    <div id="previews"></div>
+    <pre id="previewCheck"></pre>
+
+    <h2>Layout (editor controls)</h2>
+    <div class="row">
+        <label><input type="checkbox" id="hideChrome"> Hide edit, settings and the disallowed tool tabs</label>
+    </div>
+
+    <h2>Resource use</h2>
+    <pre id="resources"></pre>
+
+    <h2>Event log</h2>
+    <div id="log"></div>
+</div>
+<div id="stage"><iframe id="engine"></iframe></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const frame = $('engine');
+let host = null;
+let klecks = null;
+let pendingPSD = null;
+let currentPreset = 'free';
+let longTasks = [];
+let armCancel = false;
+let downCount = 0;
+
+const BLACK = { r: 0, g: 0, b: 0 };
+const PRESETS = {
+    free: { lockedLayers: [0, 2] },
+    silhouette: {
+        tools: ['brush', 'hand', 'zoom', 'rotate'],
+        brushes: ['penBrush', 'eraserBrush'],
+        palette: [BLACK],
+        lockDestructive: true,
+        lockedLayers: [0, 2],
+    },
+    thirty: {
+        tools: ['brush', 'hand', 'zoom', 'rotate', 'eyedropper'],
+        brushes: ['penBrush'],
+        strokeLimit: 30,
+        lockDestructive: true,
+        lockedLayers: [0, 2],
+    },
+    three: {
+        tools: ['brush', 'hand', 'zoom', 'rotate'],
+        brushes: ['penBrush', 'eraserBrush'],
+        strokeLimit: 3,
+        lockDestructive: true,
+        lockedLayers: [0, 2],
+    },
+};
+
+function log(msg, cls) {
+    const line = document.createElement('div');
+    line.textContent = `${new Date().toLocaleTimeString()}  ${msg}`;
+    if (cls) line.className = cls;
+    $('log').prepend(line);
+}
+
+function showBudget(e) {
+    const used = e ? e.strokesUsed : host?.getStrokesUsed() ?? 0;
+    const limit = e ? e.strokeLimit : PRESETS[currentPreset].strokeLimit ?? null;
+    $('budget').textContent = limit == null ? `${used}` : `${used} / ${limit}`;
+}
+
+function applyPreset(name) {
+    currentPreset = name;
+    host.setPolicy(PRESETS[name]);
+    $('policy').textContent = JSON.stringify(PRESETS[name]);
+    applyChrome();
+    showBudget();
+}
+
+function applyChrome() {
+    if (!host) return;
+    const hide = $('hideChrome').checked;
+    const always = ['edit', 'settings'];
+    const tools = ['paintBucket', 'gradient', 'text', 'shape', 'select'];
+    const policy = PRESETS[currentPreset];
+    host.setTabsVisible(always, !hide);
+    const disallowed = tools.filter((t) => policy.tools && !policy.tools.includes(t));
+    host.setTabsVisible(disallowed, !hide);
+    // The tool row buttons are not covered by the patch yet: they stay visible but refuse to switch.
+}
+
+// ---- engine lifecycle (called from engine.html) ----
+window.spikeTakePendingPSD = () => { const p = pendingPSD; pendingPSD = null; return p; };
+window.spikePointerDown = (pointerId, pointerType, pressure) => {
+    downCount++;
+    $('pointer').textContent = `Last pointerdown: ${pointerType}, id ${pointerId}, pressure ${pressure.toFixed(2)}`;
+    if (armCancel) {
+        armCancel = false;
+        $('armCancel').textContent = 'Cancel my next stroke after 600 ms';
+        setTimeout(() => {
+            const doc = frame.contentDocument;
+            doc.dispatchEvent(new PointerEvent('pointercancel', { pointerId, pointerType, bubbles: true }));
+            log(`fired synthetic pointercancel for pointer ${pointerId}`);
+        }, 600);
+    }
+};
+window.spikeLongTask = (ms) => { longTasks.push(ms); };
+let readyResolve = null;
+window.spikeHostReady = (h, k) => {
+    host = h;
+    klecks = k;
+    host.on((e) => {
+        if (e.type === 'document-changed') return; // noisy; fires after every push, undo and redo
+        const cls = /refused|cancelled/.test(e.type) ? 'bad' : (e.type === 'gesture-committed' ? 'ok' : '');
+        const extra = e.toolId || e.brushId || (e.index != null ? `layer ${e.index}` : '') || e.reason || '';
+        log(`${e.type} ${extra}  (strokes ${e.strokesUsed}${e.strokeLimit != null ? '/' + e.strokeLimit : ''})`, cls);
+        showBudget(e);
+    });
+    applyPreset(currentPreset);
+    log('engine ready');
+    readyResolve?.();
+    readyResolve = null;
+};
+
+function loadEngine() {
+    host = null;
+    return new Promise((resolve) => {
+        readyResolve = resolve;
+        frame.src = `engine.html?size=${$('size').value}&t=${Date.now()}`;
+    });
+}
+
+// ---- persistence ----
+function snapshotLayers() {
+    const out = [];
+    for (let i = 0; i < host.getLayerCount(); i++) {
+        out.push(host.getLayerImageData(i));
+    }
+    return out;
+}
+
+function compareLayers(before, after) {
+    const lines = [];
+    let allExact = true;
+    if (before.length !== after.length) {
+        return { ok: false, text: `layer count changed: ${before.length} → ${after.length}` };
+    }
+    before.forEach((b, i) => {
+        const a = after[i];
+        let diff = 0, maxDelta = 0, semiTransparent = 0, semiDiff = 0, alphaDiff = 0;
+        for (let p = 0; p < b.data.length; p += 4) {
+            const alpha = b.data[p + 3];
+            const isSemi = alpha > 0 && alpha < 255;
+            if (isSemi) semiTransparent++;
+            let px = false;
+            for (let c = 0; c < 4; c++) {
+                const d = Math.abs(b.data[p + c] - a.data[p + c]);
+                if (d) { px = true; maxDelta = Math.max(maxDelta, d); if (c === 3) alphaDiff++; }
+            }
+            if (px) { diff++; if (isSemi) semiDiff++; }
+        }
+        // a delta of 1 is canvas readback rounding (it also happens with no save at all), so it doesn't count as a change
+        if (maxDelta > 1) allExact = false;
+        lines.push(`layer ${i}: ${diff} px differ (max channel Δ ${maxDelta}, alpha changed in ${alphaDiff}); ` +
+            `${semiTransparent} semi-transparent px, ${semiDiff} of them changed`);
+    });
+    return { ok: allExact, text: lines.join('\n') };
+}
+
+$('roundtrip').onclick = async () => {
+    const strokesBefore = host.getStrokesUsed();
+    const before = snapshotLayers();
+    const t0 = performance.now();
+    // readPSD only accepts an ArrayBuffer in practice, though its type says Blob | ArrayBuffer
+    pendingPSD = await (await klecks.getPSD()).arrayBuffer();
+    const tSave = performance.now() - t0;
+    const kb = (pendingPSD.byteLength / 1024).toFixed(0);
+    const t1 = performance.now();
+    await loadEngine();
+    await new Promise((r) => setTimeout(r, 300));
+    const tLoad = performance.now() - t1;
+    const after = snapshotLayers();
+    const result = compareLayers(before, after);
+    $('persist').innerHTML = '';
+    const head = document.createElement('div');
+    head.className = result.ok ? 'ok' : 'bad';
+    head.textContent = result.ok ? 'Identical after reload (within readback rounding of 1)' : 'Pixels changed after reload';
+    $('persist').append(head, `PSD ${kb} KB, save ${tSave.toFixed(0)} ms, reload ${tLoad.toFixed(0)} ms\n` +
+        `strokes before ${strokesBefore}, after ${host.getStrokesUsed()} (undo history is not saved)\n${result.text}`);
+    log(`round trip: ${result.ok ? 'identical' : 'pixels changed'}`, result.ok ? 'ok' : 'bad');
+};
+
+// ---- previews ----
+function hashImageData(img) {
+    let h = 2166136261;
+    for (let i = 0; i < img.data.length; i += 7) { h ^= img.data[i]; h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(16);
+}
+
+function toCanvas(img) {
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    c.getContext('2d').putImageData(img, 0, 0);
+    return c;
+}
+
+function figure(el, caption) {
+    const f = document.createElement('figure');
+    const cap = document.createElement('figcaption');
+    cap.textContent = caption;
+    f.append(el, cap);
+    return f;
+}
+
+$('previewBtn').onclick = async () => {
+    const t0 = performance.now();
+    const art = host.getLayerImageData(1);
+    const hashBefore = hashImageData(art);
+
+    // Silhouette: alpha → black, holes stay open, paper and guide are not involved.
+    const sil = new ImageData(new Uint8ClampedArray(art.data), art.width, art.height);
+    for (let p = 0; p < sil.data.length; p += 4) { sil.data[p] = sil.data[p + 1] = sil.data[p + 2] = 0; }
+
+    // Grayscale (luma), alpha kept.
+    const gray = new ImageData(new Uint8ClampedArray(art.data), art.width, art.height);
+    for (let p = 0; p < gray.data.length; p += 4) {
+        const y = 0.2126 * gray.data[p] + 0.7152 * gray.data[p + 1] + 0.0722 * gray.data[p + 2];
+        gray.data[p] = gray.data[p + 1] = gray.data[p + 2] = y;
+    }
+
+    // Thumbnail: silhouette at 64 px, the "can you still read it?" check.
+    const thumb = document.createElement('canvas');
+    thumb.width = thumb.height = 64;
+    thumb.getContext('2d').drawImage(toCanvas(sil), 0, 0, 64, 64);
+
+    // Artwork-only PNG through the patched per-layer export.
+    const png = await host.getLayerPNG(1);
+    const img = new Image();
+    img.src = URL.createObjectURL(png);
+    await img.decode();
+    const check = document.createElement('canvas');
+    check.width = img.naturalWidth; check.height = img.naturalHeight;
+    const cctx = check.getContext('2d');
+    cctx.drawImage(img, 0, 0);
+    const corner = cctx.getImageData(0, 0, 1, 1).data[3];
+    const centre = cctx.getImageData(Math.floor(img.naturalWidth / 2), Math.floor(img.naturalHeight * 0.2), 1, 1).data[3];
+
+    const ms = performance.now() - t0;
+    const hashAfter = hashImageData(host.getLayerImageData(1));
+    $('previews').replaceChildren(
+        figure(toCanvas(art), 'artwork'),
+        figure(toCanvas(sil), 'silhouette'),
+        figure(toCanvas(gray), 'grayscale'),
+        figure(thumb, 'thumbnail 64 px'),
+        figure(img, 'exported PNG'),
+    );
+    const untouched = hashBefore === hashAfter;
+    $('previewCheck').textContent =
+        `${untouched ? '✔' : '✘'} artwork unchanged by previews (hash ${hashBefore} → ${hashAfter})\n` +
+        `exported PNG ${img.naturalWidth}×${img.naturalHeight}, ${(png.size / 1024).toFixed(0)} KB, top-left alpha ${corner} (0 = transparent), ` +
+        `alpha on the guide's top line ${centre} (0 = guide excluded unless you drew there)\n` +
+        `all previews and export took ${ms.toFixed(0)} ms`;
+};
+
+$('mirror').onchange = () => host.setMirrored($('mirror').checked);
+$('hideChrome').onchange = applyChrome;
+$('hundo').onclick = () => host.undo();
+$('hredo').onclick = () => host.redo();
+$('armCancel').onclick = () => {
+    armCancel = true;
+    $('armCancel').textContent = 'Armed: start a long stroke…';
+};
+document.querySelectorAll('[data-preset]').forEach((b) => (b.onclick = () => applyPreset(b.dataset.preset)));
+$('restart').onclick = () => { pendingPSD = null; loadEngine(); };
+
+// ---- resource use ----
+setInterval(() => {
+    const mem = performance.memory
+        ? `JS heap ${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} MB of ${(performance.memory.jsHeapSizeLimit / 1048576).toFixed(0)} MB`
+        : 'JS heap: not available in this browser (Chrome only)';
+    const worst = longTasks.length ? Math.max(...longTasks) : 0;
+    const over100 = longTasks.filter((t) => t > 100).length;
+    $('resources').textContent =
+        `${mem}\npointer-downs ${downCount}, long tasks ${longTasks.length} (worst ${worst} ms, ${over100} over 100 ms)`;
+}, 1000);
+
+loadEngine();
+</script>
+</body>
+</html>

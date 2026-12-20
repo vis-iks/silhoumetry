@@ -1,0 +1,344 @@
+diff --git a/src/app/script/app/kl-app.ts b/src/app/script/app/kl-app.ts
+index bea10c1..6e4723d 100644
+--- a/src/app/script/app/kl-app.ts
++++ b/src/app/script/app/kl-app.ts
+@@ -156,6 +156,18 @@ type TKlAppToolId =
+     | 'rotate'
+     | 'zoom';
+ 
++// SILHOUMETRY SPIKE: let the host choose the active layer at open, so the oldest history entry already has it
++function withActiveLayer(project: unknown, composed: THistoryEntryDataComposed): THistoryEntryDataComposed {
++    const index = (project as { activeLayerIndex?: number } | undefined)?.activeLayerIndex;
++    if (index != null) {
++        const found = Object.entries(composed.layerMap).find(([, layer]) => layer.index === index);
++        if (found) {
++            composed.activeLayerId = found[0];
++        }
++    }
++    return composed;
++}
++
+ export class KlApp {
+     private readonly rootEl: HTMLElement;
+     private uiWidth: number;
+@@ -314,7 +326,7 @@ export class KlApp {
+         const initialHeight = Math.max(10, Math.min(maxCanvasSize, this.uiHeight));
+ 
+         this.klHistory = new KlHistory({
+-            oldest: projectToComposed(
++            oldest: withActiveLayer(p.project, projectToComposed(
+                 p.project ?? {
+                     projectId: randomUuid(),
+                     width: initialWidth,
+@@ -336,7 +348,7 @@ export class KlApp {
+                         },
+                     ],
+                 },
+-            ),
++            )),
+         });
+         const klRecoveryManager = p.klRecoveryManager;
+         if (klRecoveryManager) {
+@@ -378,7 +390,48 @@ export class KlApp {
+         let currentBrushUi: TBrushUiInstance<any>;
+         let currentBrushId: TBrushId;
+         let lastNonEraserBrushId: TBrushId;
+-        let currentLayerIndex: number = this.klCanvas.getLayerCount() - 1;
++        let currentLayerIndex: number =
++            this.klHistory.getComposed().layerMap[this.klHistory.getComposed().activeLayerId].index;
++
++        // SILHOUMETRY SPIKE: host policy and events
++        type THostPolicy = {
++            tools?: string[];
++            brushes?: string[];
++            palette?: TRgb[];
++            strokeLimit?: number | null;
++            lockDestructive?: boolean;
++            lockedLayers?: number[];
++        };
++        let hostPolicy: THostPolicy = {};
++        const hostListeners: ((e: any) => void)[] = [];
++        const emitHost = (type: string, data: Record<string, unknown> = {}) => {
++            const ev = {
++                type,
++                ...data,
++                strokesUsed: this.klHistory.countGestures(),
++                strokeLimit: hostPolicy.strokeLimit ?? null,
++                time: performance.now(),
++            };
++            hostListeners.forEach((l) => l(ev));
++        };
++        const snapToPalette = (c: TRgb): TRgb => {
++            const pal = hostPolicy.palette;
++            if (!pal || pal.length === 0) {
++                return c;
++            }
++            let best = pal[0];
++            let bestD = Infinity;
++            for (const p of pal) {
++                const d = (p.r - c.r) ** 2 + (p.g - c.g) ** 2 + (p.b - c.b) ** 2;
++                if (d < bestD) {
++                    bestD = d;
++                    best = p;
++                }
++            }
++            return { r: best.r, g: best.g, b: best.b };
++        };
++        let isRefusedStroke = false;
++        let suppressUndoEvent = false;
+ 
+         // when cycling through brushes you need to know the next non-eraser brush
+         const getNextBrushId = (): TBrushId => {
+@@ -401,6 +454,7 @@ export class KlApp {
+ 
+         const brushSettingService = new KL.BrushSettingService({
+             onSetColor: (color) => {
++                color = snapToPalette(color);
+                 this.klColorSlider.setColor(color);
+                 currentBrushUi.setColor(color);
+                 this.mobileColorUi.setColor(color);
+@@ -434,6 +488,20 @@ export class KlApp {
+         });
+ 
+         drawEventChain.setChainOut(((event: TDrawEvent) => {
++            // SILHOUMETRY SPIKE: refuse a stroke before any pixel is painted
++            if (event.type === 'down') {
++                const limit = hostPolicy.strokeLimit;
++                isRefusedStroke = limit != null && this.klHistory.countGestures() >= limit;
++                if (isRefusedStroke) {
++                    emitHost('gesture-refused', { reason: 'budget' });
++                }
++            }
++            if (isRefusedStroke) {
++                if (event.type === 'up') {
++                    isRefusedStroke = false;
++                }
++                return;
++            }
+             if (event.type === 'down') {
+                 this.toolspace.style.pointerEvents = 'none';
+                 currentBrushUi.startLine(event.x, event.y, event.pressure);
+@@ -447,7 +515,23 @@ export class KlApp {
+             }
+             if (event.type === 'up') {
+                 this.toolspace.style.pointerEvents = '';
++                // SILHOUMETRY SPIKE: one committed gesture per history push; cancelled input is rolled back
++                const isCancelled = !!(globalThis as any).silhoumetryPointerCancelled;
++                const pushesBefore = this.klHistory.getTotalIndex();
+                 currentBrushUi.endLine();
++                const didPush = this.klHistory.getTotalIndex() !== pushesBefore;
++                if (didPush && isCancelled) {
++                    suppressUndoEvent = true;
++                    undo();
++                    suppressUndoEvent = false;
++                    this.klHistory.dropRedo();
++                    emitHost('gesture-cancelled');
++                } else if (didPush) {
++                    this.klHistory.markTopAsGesture();
++                    emitHost('gesture-committed');
++                } else if (isCancelled) {
++                    emitHost('gesture-cancelled', { pushed: false });
++                }
+                 this.easel.requestRender();
+             }
+             if (event.type === 'line') {
+@@ -521,6 +605,9 @@ export class KlApp {
+                 return;
+             }
+             propagateUndoRedoChanges(result.type, composedBefore);
++            if (!suppressUndoEvent) {
++                emitHost('undo');
++            }
+             if (showMessage) {
+                 this.statusOverlay.out(LANG('undo'), true);
+             }
+@@ -534,6 +621,7 @@ export class KlApp {
+                 return;
+             }
+             propagateUndoRedoChanges(result.type, composedBefore);
++            emitHost('redo');
+             if (showMessage) {
+                 this.statusOverlay.out(LANG('redo'), true);
+             }
+@@ -962,7 +1050,7 @@ export class KlApp {
+                         Math.max(0.005, 0.03 / this.easel.getTransform().scale),
+                     );
+                 }
+-                if (comboStr === 'enter' && !isRepeat) {
++                if (comboStr === 'enter' && !isRepeat && !hostPolicy.lockDestructive) {
+                     if (!applyUncommitted()) {
+                         this.klCanvas.layerFill(
+                             currentLayerIndex,
+@@ -983,7 +1071,7 @@ export class KlApp {
+                         event.preventDefault();
+                     }
+                 }
+-                if (['delete', 'backspace'].includes(comboStr) && !isRepeat) {
++                if (['delete', 'backspace'].includes(comboStr) && !isRepeat && !hostPolicy.lockDestructive) {
+                     clearLayer(true);
+                 }
+                 if ((comboStr === 'ctrl+shift+e' || comboStr === 'shift+ctrl+e') && !isRepeat) {
+@@ -1365,6 +1453,11 @@ export class KlApp {
+         this.toolspaceInner.append(this.toolspaceToolRow.getElement());
+ 
+         const setBrushColor = (p_color: TRgb) => {
++            const snapped = snapToPalette(p_color);
++            if (snapped.r !== p_color.r || snapped.g !== p_color.g || snapped.b !== p_color.b) {
++                p_color = snapped;
++                this.klColorSlider.setColor(p_color);
++            }
+             currentColor = p_color;
+             currentBrushUi.setColor(p_color);
+             brushSettingService.emitColor(p_color);
+@@ -1401,6 +1494,10 @@ export class KlApp {
+         };
+ 
+         const setCurrentBrush = (brushId: TBrushId) => {
++            if (hostPolicy.brushes && !hostPolicy.brushes.includes(brushId)) {
++                emitHost('brush-refused', { brushId });
++                return;
++            }
+             if (currentBrushUi && brushId !== currentBrushId) {
+                 currentBrushUi.freeResources?.();
+             }
+@@ -1426,6 +1523,10 @@ export class KlApp {
+         };
+ 
+         const setCurrentLayer = (index: number) => {
++            if (hostPolicy.lockedLayers?.includes(index)) {
++                emitHost('layer-refused', { index });
++                return false;
++            }
+             currentLayerIndex = index;
+             currentBrushUi.setLayer(this.klCanvas.getLayer(currentLayerIndex));
+         };
+@@ -1633,7 +1734,10 @@ export class KlApp {
+         this.layersUi = new KL.LayersUi({
+             klCanvas: this.klCanvas,
+             onSelect: (layerIndex, pushHistory) => {
+-                setCurrentLayer(layerIndex);
++                if (setCurrentLayer(layerIndex) === false) {
++                    this.layersUi.update(currentLayerIndex);
++                    return;
++                }
+ 
+                 if (pushHistory) {
+                     const topEntry = this.klHistory.getEntries().at(-1)!.data;
+@@ -2327,8 +2431,57 @@ export class KlApp {
+             });
+         }
+         this.saveReminder?.init();
++
++        // SILHOUMETRY SPIKE: host API, reached by the parent page as iframe.contentWindow.silhoumetryHost
++        const originalSetTool = this.easel.setTool.bind(this.easel);
++        this.easel.setTool = (toolId: TKlAppToolId) => {
++            if (hostPolicy.tools && !hostPolicy.tools.includes(toolId)) {
++                emitHost('tool-refused', { toolId });
++                return;
++            }
++            originalSetTool(toolId);
++            emitHost('tool-changed', { toolId });
++        };
++        this.klHistory.addListener(() => emitHost('document-changed'));
++        this.host = {
++            setPolicy: (policy: THostPolicy) => {
++                hostPolicy = { ...policy };
++                if (policy.brushes && !policy.brushes.includes(currentBrushId)) {
++                    setCurrentBrush(policy.brushes[0] as TBrushId);
++                }
++                if (policy.tools && !policy.tools.includes(this.easel.getTool())) {
++                    originalSetTool('brush');
++                    this.toolspaceToolRow.setActive('brush');
++                }
++                if (policy.palette) {
++                    setBrushColor(snapToPalette(currentColor));
++                }
++                emitHost('policy-changed', { policy: hostPolicy });
++            },
++            on: (listener: (e: any) => void) => {
++                hostListeners.push(listener);
++                return () => hostListeners.splice(hostListeners.indexOf(listener), 1);
++            },
++            undo: () => undo(),
++            redo: () => redo(),
++            getStrokesUsed: () => this.klHistory.countGestures(),
++            getLayerCount: () => this.klCanvas.getLayerCount(),
++            getLayerImageData: (index: number) => {
++                const layer = this.klCanvas.getLayer(index);
++                return layer.context.getImageData(0, 0, layer.canvas.width, layer.canvas.height);
++            },
++            getLayerPNG: (index: number) =>
++                canvasToBlob(this.klCanvas.getLayer(index).canvas, 'image/png'),
++            setMirrored: (isMirrored: boolean) => this.easel.setIsMirrored(isMirrored),
++            setTabsVisible: (ids: string[], isVisible: boolean) => {
++                ids.forEach((id) => mainTabRow?.setIsVisible(id, isVisible));
++            },
++            getProject: () => this.klCanvas.getProject(),
++        };
+     }
+ 
++    host: any;
++
+     // -------- interface --------
+ 
+     getElement(): HTMLElement {
+diff --git a/src/app/script/bb/input/pointer-listener.ts b/src/app/script/bb/input/pointer-listener.ts
+index 7b6be87..6b87a50 100644
+--- a/src/app/script/bb/input/pointer-listener.ts
++++ b/src/app/script/bb/input/pointer-listener.ts
+@@ -644,7 +644,13 @@ export class PointerListener {
+                     downPageX: dragObj.downPageX,
+                     downPageY: dragObj.downPageY,
+                 });
+-                this.onPointerCallback?.(outEvent);
++                // SILHOUMETRY SPIKE: lets the draw chain tell a cancelled pointer from a normal lift
++                (globalThis as any).silhoumetryPointerCancelled = event.type === 'pointercancel';
++                try {
++                    this.onPointerCallback?.(outEvent);
++                } finally {
++                    (globalThis as any).silhoumetryPointerCancelled = false;
++                }
+             };
+ 
+             this.targetElement.addEventListener(
+diff --git a/src/app/script/klecks/history/kl-history.ts b/src/app/script/klecks/history/kl-history.ts
+index 80e9b5f..992d44b 100644
+--- a/src/app/script/klecks/history/kl-history.ts
++++ b/src/app/script/klecks/history/kl-history.ts
+@@ -182,4 +182,22 @@ export class KlHistory {
+     isPaused(): boolean {
+         return this.pauseStack > 0;
+     }
++
++    // SILHOUMETRY SPIKE: stroke budget bookkeeping lives on the history entries,
++    // so undo, redo and a new push after undo all stay consistent for free.
++    markTopAsGesture(): void {
++        (this.entries[this.index] as any).isGesture = true;
++    }
++
++    countGestures(): number {
++        return this.entries.slice(0, this.index + 1).filter((e) => (e as any).isGesture).length;
++    }
++
++    // SILHOUMETRY SPIKE: forget entries above the current index (used after silently undoing a cancelled stroke)
++    dropRedo(): void {
++        while (this.index < this.entries.length - 1) {
++            this.entries.pop();
++        }
++        this.broadcast();
++    }
+ }
+diff --git a/src/app/script/main-embed.ts b/src/app/script/main-embed.ts
+index 63fa062..dd07405 100644
+--- a/src/app/script/main-embed.ts
++++ b/src/app/script/main-embed.ts
+@@ -77,6 +77,9 @@ export class Embed {
+             this.loadingScreenTextEl = null;
+ 
+             document.body.append(this.klApp.getElement());
++            // SILHOUMETRY SPIKE
++            (window as any).silhoumetryHost = (this.klApp as any).host;
++            window.dispatchEvent(new Event('silhoumetry-host-ready'));
+         } catch (e) {
+             this.initError('' + e);
+             console.error(e);

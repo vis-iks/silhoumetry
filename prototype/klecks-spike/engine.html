@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!-- PROTOTYPE, throwaway. The page that runs inside the iframe: one Klecks instance per page. -->
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Klecks engine (spike)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+</head>
+<body>
+<script src="../embed.js"></script>
+<script>
+    // The parent page decides what to open: a fresh project or a PSD it kept from the last save.
+    const params = new URLSearchParams(location.search);
+    const size = Number(params.get('size') || 1024);
+    const pending = parent.spikeTakePendingPSD?.();
+
+    const klecks = new Klecks({
+        disableAutoFit: false,
+        onSubmit: (onSuccess) => onSuccess(),
+    });
+
+    function guideCanvas() {
+        // A stand-in construction guide: a circle and a centre line, on its own layer.
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const ctx = c.getContext('2d');
+        ctx.strokeStyle = 'rgba(23, 106, 100, 0.6)';
+        ctx.lineWidth = Math.max(2, size / 400);
+        ctx.setLineDash([size / 60, size / 90]);
+        ctx.beginPath();
+        ctx.arc(size / 2, size * 0.42, size * 0.22, 0, Math.PI * 2);
+        ctx.moveTo(size / 2, size * 0.1);
+        ctx.lineTo(size / 2, size * 0.9);
+        ctx.stroke();
+        return c;
+    }
+
+    if (pending) {
+        klecks.readPSD(pending).then((project) => klecks.openProject({ ...project, activeLayerIndex: 1 }));
+    } else {
+        const empty = document.createElement('canvas');
+        empty.width = size;
+        empty.height = size;
+        klecks.openProject({
+            width: size,
+            height: size,
+            activeLayerIndex: 1, // spike patch: start on the Artwork layer
+            layers: [
+                // Index 0 is the paper. The eraser paints white on index 0, so artwork never goes here.
+                { name: 'Paper', isVisible: true, opacity: 1, mixModeStr: 'source-over', image: { fill: '#FEFCF7' } },
+                { name: 'Artwork', isVisible: true, opacity: 1, mixModeStr: 'source-over', image: empty },
+                { name: 'Guide', isVisible: true, opacity: 1, mixModeStr: 'source-over', image: guideCanvas() },
+            ],
+        });
+    }
+
+    // Long tasks inside the engine, for the resource-use test.
+    try {
+        new PerformanceObserver((list) => {
+            for (const e of list.getEntries()) {
+                parent.spikeLongTask?.(Math.round(e.duration));
+            }
+        }).observe({ type: 'longtask', buffered: true });
+    } catch (e) { /* not supported in this browser */ }
+
+    // Pointer ids, so the parent can fire a synthetic pointercancel mid-stroke.
+    document.addEventListener('pointerdown', (e) => parent.spikePointerDown?.(e.pointerId, e.pointerType, e.pressure), true);
+
+    window.addEventListener('silhoumetry-host-ready', () => parent.spikeHostReady?.(window.silhoumetryHost, klecks));
+</script>
+</body>
+</html>
